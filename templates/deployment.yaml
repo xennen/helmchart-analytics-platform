@@ -1,0 +1,105 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "nicegui.fullname" . }}
+  labels:
+    {{- include "nicegui.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "nicegui.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "nicegui.selectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "nicegui.serviceAccountName" . }}
+      {{- if .Values.initContainer.enabled }}
+      initContainers:
+      - name: git-clone-code
+        image: {{ .Values.initContainer.image }}
+        command:
+          - sh
+          - -c
+          - |
+            echo "Cloning code from Git repository..."
+            git clone --depth 1 --branch {{ .Values.initContainer.gitBranch }} {{ .Values.initContainer.gitRepo }} /tmp/repo || exit 1
+            echo "Copying app code to {{ .Values.initContainer.volumeMountPath }}..."
+            mkdir -p {{ .Values.initContainer.volumeMountPath }}
+            cp -r /tmp/repo/{{ .Values.initContainer.gitPath }}/* {{ .Values.initContainer.volumeMountPath }}/ || exit 1
+            echo "Code copied successfully. Files:"
+            ls -la {{ .Values.initContainer.volumeMountPath }}/
+        volumeMounts:
+          - name: appcode
+            mountPath: {{ .Values.initContainer.volumeMountPath }}
+      {{- end }}
+      containers:
+      - name: {{ .Chart.Name }}
+        {{- with .Values.securityContext }}
+        securityContext:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        ports:
+        - name: http
+          containerPort: {{ .Values.service.port }}
+          protocol: TCP
+        env:
+        {{- range $key, $value := .Values.env }}
+        {{- if ne $key "DB_PASSWORD" }}
+        - name: {{ $key }}
+          {{- if kindIs "map" $value }}
+          {{- toYaml $value | nindent 10 }}
+          {{- else }}
+          value: {{ $value | quote }}
+          {{- end }}
+        {{- end }}
+        {{- end }}
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Release.Name }}-postgresql
+              key: postgres-password
+        - name: DB_HOST
+          value: "{{ .Release.Name }}-postgresql.{{ .Release.Namespace }}.svc.cluster.local"
+        - name: DB_NAME
+          value: "{{ .Values.postgresql.auth.database }}"
+        - name: DB_USER
+          value: "{{ .Values.postgresql.auth.username }}"
+        volumeMounts:
+        {{- if .Values.initContainer.enabled }}
+        - name: appcode
+          mountPath: {{ .Values.initContainer.volumeMountPath }}
+        {{- end }}
+        {{- with .Values.resources }}
+        resources:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with .Values.livenessProbe }}
+        livenessProbe:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with .Values.readinessProbe }}
+        readinessProbe:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      volumes:
+      {{- if .Values.initContainer.enabled }}
+      - name: appcode
+        {{- if eq .Values.volume.type "emptyDir" }}
+        emptyDir: {{- if .Values.volume.emptyDir }}
+          {{- toYaml .Values.volume.emptyDir | nindent 10 }}
+        {{- else }} {}
+        {{- end }}
+        {{- end }}
+      {{- end }}

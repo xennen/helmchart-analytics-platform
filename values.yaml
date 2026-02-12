@@ -1,0 +1,99 @@
+# Default values for NiceGUI chart
+
+replicaCount: 1
+
+image:
+  repository: alekseyrepin/analytics-platform
+  pullPolicy: Always
+  tag: "v1.0.0"
+
+nameOverride: ""
+fullnameOverride: "analytics-platform"
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+
+podSecurityContext: {}
+
+securityContext: {}
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    kubernetes.io/ingress.class: nginx
+  # host и остальное — задать в values-оверлей
+  hosts:
+    - host: ""
+      paths:
+        - path: /
+          pathType: ImplementationSpecific
+  tls: []
+
+resources: {}
+  # limits:
+  #   cpu: 500m
+  #   memory: 512Mi
+  # requests:
+  #   cpu: 100m
+  #   memory: 128Mi
+
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 8080
+  initialDelaySeconds: 30
+  periodSeconds: 10
+
+readinessProbe:
+  httpGet:
+    path: /health
+    port: 8080
+  initialDelaySeconds: 10
+  periodSeconds: 5
+
+# InitContainer для клонирования кода из Git (gitRepo, gitPath и т.д. — в values-оверлей)
+initContainer:
+  enabled: false
+  image: alpine/git:latest
+  gitRepo: ""
+  gitBranch: main
+  gitPath: ""
+  volumeMountPath: /app/app
+
+# Переменные окружения — все чувствительные и средо-специфичные задавать в values-оверлей
+env:
+  DB_PORT: "5432"
+
+# Volume для кода приложения
+volume:
+  type: emptyDir
+  emptyDir: {}
+
+# PostgreSQL как зависимость
+postgresql:
+  enabled: true
+  image:
+    registry: docker.io
+    repository: bitnami/postgresql
+    tag: "latest"
+  auth:
+    enablePostgresUser: true
+    # postgresPassword — задать в values-оверлей (например nicegui.values.yaml)
+    database: "analytics_db"
+    username: "postgres"
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+  service:
+    type: ClusterIP
+    port: 5432
